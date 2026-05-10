@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Magic Hands - Interactive Gesture Experience</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Playfair+Display:ital,wght@0,600;1,600&display=swap" rel="stylesheet">
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #050f05; /* Deep dark green/black elegant background */
+            overflow: hidden;
+            font-family: 'Cinzel', serif;
+            touch-action: none; /* Prevent scrolling */
+        }
+
+        /* Ambient glowing background */
+        .bg-glow {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 150vw;
+            height: 150vw;
+            background: radial-gradient(circle, rgba(16, 56, 35, 0.4) 0%, rgba(2, 10, 5, 1) 60%);
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        /* Main Canvas for Particle Leaves */
+        #particle-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+        }
+
+        /* 1:1 Camera Container at the corner */
+        .camera-container {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 150px;
+            height: 150px;
+            border-radius: 16px;
+            overflow: hidden;
+            z-index: 50;
+            box-shadow: 0 0 30px rgba(212, 175, 55, 0.3), inset 0 0 15px rgba(212, 175, 55, 0.5);
+            border: 2px solid rgba(212, 175, 55, 0.6); /* Elegant gold border */
+            background-color: #000;
+            transition: all 0.3s ease;
+        }
+
+        .camera-container video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Mirror effect */
+        }
+
+        /* Orientation Warning Overlay */
+        #orientation-warning {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #050f05;
+            z-index: 9999;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding: 20px;
+        }
+
+        @media screen and (orientation: portrait) {
+            #orientation-warning {
+                display: flex;
+            }
+        }
+
+        /* Loading Overlay */
+        #loading-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #050f05;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #d4af37; /* Gold */
+        }
+
+        .loader {
+            width: 60px;
+            height: 60px;
+            border: 4px solid rgba(212, 175, 55, 0.2);
+            border-top-color: #d4af37;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        /* Custom Message Box (Replacing alert) */
+        #message-box {
+            position: fixed;
+            top: -100px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: linear-gradient(135deg, #1a1a1a, #2a2a2a);
+            border: 1px solid #d4af37;
+            color: #fff;
+            padding: 15px 30px;
+            border-radius: 30px;
+            z-index: 2000;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            transition: top 0.5s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+            font-family: 'Playfair Display', serif;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Background Glow -->
+    <div class="bg-glow"></div>
+
+    <!-- Portrait Mode Warning -->
+    <div id="orientation-warning">
+        <svg class="w-20 h-20 text-yellow-500 mb-6 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 12h16"></path></svg>
+        <h1 class="text-2xl text-yellow-500 font-bold mb-2">Putar Perangkat Anda</h1>
+        <p class="text-gray-300">Website ini dirancang khusus untuk layar horizontal (Landscape 16:9). Mohon putar HP Anda.</p>
+    </div>
+
+    <!-- Loading Screen -->
+    <div id="loading-screen">
+        <div class="loader"></div>
+        <h2 class="text-xl tracking-widest uppercase">Membangun Keajaiban...</h2>
+        <p class="text-sm text-gray-400 mt-2">Mohon izinkan akses kamera Anda</p>
+    </div>
+
+    <!-- Custom Alert Box -->
+    <div id="message-box"></div>
+
+    <!-- Main Interactive Canvas -->
+    <canvas id="particle-canvas"></canvas>
+
+    <!-- Camera Feed (1:1 Ratio Bottom Right) -->
+    <div class="camera-container">
+        <video id="input_video" autoplay playsinline></video>
+    </div>
+
+    <!-- Hidden canvas for text measurement -->
+    <canvas id="text-canvas" style="display: none;"></canvas>
+
+    <script>
+        // DOM Elements
+        const videoElement = document.getElementById('input_video');
+        const canvasElement = document.getElementById('particle-canvas');
+        const canvasCtx = canvasElement.getContext('2d', { alpha: false });
+        const textCanvas = document.getElementById('text-canvas');
+        const textCtx = textCanvas.getContext('2d');
+        const loadingScreen = document.getElementById('loading-screen');
+        const messageBox = document.getElementById('message-box');
+
+        // Configuration
+        const MAX_PARTICLES = 2500;
+        let particles = [];
+        let textPixels = [];
+        let currentGestureText = "";
+        let width, height;
+        
+        // Hand Tracking Data
+        let handActive = false;
+        let handPosition = { x: 0, y: 0 };
+        let targetTextOffset = { x: 0, y: 0 };
+        let currentTextOffset = { x: 0, y: 0 };
+
+        // Colors
+        const colors = [
+            '#10b981', // Emerald green
+            '#34d399', // Light green
+            '#d4af37', // Gold
+            '#fcd34d', // Light gold
+            '#ffffff'  // Pure white
+        ];
+
+        // Custom Message Function (No alerts)
+        function showMessage(msg) {
+            messageBox.innerText = msg;
+            messageBox.style.top = '20px';
+            setTimeout(() => {
+                messageBox.style.top = '-100px';
+            }, 3000);
+        }
+
+        class LeafParticle {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.baseX = this.x;
+                this.baseY = this.y;
+                this.targetX = null;
+                this.targetY = null;
+                
+                // Randomize leaf shape and physics
+                this.size = Math.random() * 3 + 1.5;
+                this.vx = (Math.random() - 0.5) * 1;
+                this.vy = (Math.random() - 0.5) * 1 + 0.5; // Slight downward drift
+                this.color = colors[Math.floor(Math.random() * colors.length)];
+                
+                this.angle = Math.random() * Math.PI * 2;
+                this.spin = (Math.random() - 0.5) * 0.1;
+                this.friction = Math.random() * 0.04 + 0.88;
+                this.ease = Math.random() * 0.05 + 0.02;
+            }
+
+            update(hasTarget) {
+                if (hasTarget && this.targetX !== null && this.targetY !== null) {
+                    // Move towards text shape, offset by hand position
+                    let dx = (this.targetX + currentTextOffset.x) - this.x;
+                    let dy = (this.targetY + currentTextOffset.y) - this.y;
+                    
+                    this.vx += dx * this.ease * 0.1;
+                    this.vy += dy * this.ease * 0.1;
+                    
+                    this.vx *= this.friction;
+                    this.vy *= this.friction;
+                    
+                    // Add slight glowing noise when formed
+                    this.x += this.vx + (Math.random() - 0.5) * 0.5;
+                    this.y += this.vy + (Math.random() - 0.5) * 0.5;
+                    this.angle += this.spin * 0.5;
+                } else {
+                    // Wander like floating leaves
+                    this.x += this.vx;
+                    this.y += this.vy;
+                    
+                    // Gentle wave motion
+                    this.vx += Math.sin(this.angle) * 0.02;
+                    this.vy += Math.cos(this.angle) * 0.02;
+                    
+                    // Add slight pull to hand if active
+                    if (handActive) {
+                        let hdx = handPosition.x - this.x;
+                        let hdy = handPosition.y - this.y;
+                        let dist = Math.sqrt(hdx * hdx + hdy * hdy);
+                        if (dist < 200) {
+                            this.vx -= (hdx / dist) * 0.5; // Repel slightly
+                            this.vy -= (hdy / dist) * 0.5;
+                        }
+                    }
+                    
+                    this.angle += this.spin;
+                    this.vx *= 0.99;
+                    this.vy *= 0.99;
+
+                    // Wrap around screen
+                    if (this.x < -20) this.x = width + 20;
+                    if (this.x > width + 20) this.x = -20;
+                    if (this.y < -20) this.y = height + 20;
+                    if (this.y > height + 20) this.y = -20;
+                }
+            }
+
+            draw(ctx) {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+                
+                // Draw leaf shape
+                ctx.fillStyle = this.color;
+                ctx.globalAlpha = 0.8;
+                ctx.beginPath();
+                ctx.moveTo(0, -this.size);
+                ctx.quadraticCurveTo(this.size, 0, 0, this.size);
+                ctx.quadraticCurveTo(-this.size, 0, 0, -this.size);
+                ctx.fill();
+                
+                // Add glowing dot in center if it's forming text
+                if (this.targetX !== null && currentGestureText !== "") {
+                    ctx.fillStyle = '#fff';
+                    ctx.globalAlpha = 0.5;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.size * 0.4, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                ctx.restore();
+            }
+        }
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvasElement.width = width;
+            canvasElement.height = height;
+            
+            textCanvas.width = width;
+            textCanvas.height = height;
+            
+            // Re-render text if screen resizes
+            if (currentGestureText) {
+                renderTextToCanvas(currentGestureText);
+            }
+        }
+
+        window.addEventListener('resize', resize);
+        
+        function initParticles() {
+            particles = [];
+            for (let i = 0; i < MAX_PARTICLES; i++) {
+                particles.push(new LeafParticle());
+            }
+        }
+
+        // Extracts pixel coordinates from drawn text
+        function renderTextToCanvas(text) {
+            currentGestureText = text;
+            textCtx.clearRect(0, 0, width, height);
+            
+            if (text === "") {
+                textPixels = [];
+                // Clear targets
+                particles.forEach(p => { p.targetX = null; p.targetY = null; });
+                return;
+            }
+
+            // Elegant typography configuration
+            textCtx.fillStyle = '#ffffff';
+            textCtx.textAlign = 'center';
+            textCtx.textBaseline = 'middle';
+            
+            // Responsive font size
+            let fontSize = width > 1200 ? 120 : (width > 800 ? 90 : 60);
+            textCtx.font = `bold ${fontSize}px 'Cinzel', serif`;
+
+            // Handle multi-line text
+            const lines = text.split('\n');
+            const lineHeight = fontSize * 1.2;
+            const startY = height / 2 - ((lines.length - 1) * lineHeight) / 2;
+
+            lines.forEach((line, i) => {
+                textCtx.fillText(line, width / 2, startY + (i * lineHeight));
+            });
+
+            // Sample pixels
+            const imgData = textCtx.getImageData(0, 0, width, height).data;
+            textPixels = [];
+            
+            // Step defines density. Lower = more dense.
+            const step = Math.floor(width / 300); 
+            
+            for (let y = 0; y < height; y += step) {
+                for (let x = 0; x < width; x += step) {
+                    const alpha = imgData[(y * width + x) * 4 + 3];
+                    if (alpha > 128) {
+                        textPixels.push({ x, y });
+                    }
+                }
+            }
+
+            // Assign targets to particles
+            if (textPixels.length > 0) {
+                // Shuffle pixels to distribute randomly
+                textPixels.sort(() => Math.random() - 0.5);
+                
+                particles.forEach((p, i) => {
+                    // Loop over available pixels if particles > pixels
+                    const target = textPixels[i % textPixels.length];
+                    p.targetX = target.x;
+                    p.targetY = target.y;
+                });
+            }
+        }
+
+        function animate() {
+            // Smooth trailing effect for elegance
+            canvasCtx.fillStyle = 'rgba(5, 15, 5, 0.3)';
+            canvasCtx.fillRect(0, 0, width, height);
+            
+            // Smoothly interpolate text offset based on hand position
+            if (handActive) {
+                // Parallax effect: text moves opposite to hand slightly, or follows it
+                // Let's make it follow the hand gently
+                const targetOffsetX = (handPosition.x - width / 2) * 0.4;
+                const targetOffsetY = (handPosition.y - height / 2) * 0.4;
+                
+                currentTextOffset.x += (targetOffsetX - currentTextOffset.x) * 0.05;
+                currentTextOffset.y += (targetOffsetY - currentTextOffset.y) * 0.05;
+            } else {
+                currentTextOffset.x += (0 - currentTextOffset.x) * 0.05;
+                currentTextOffset.y += (0 - currentTextOffset.y) * 0.05;
+            }
+
+            // Draw glowing magical aura around hand
+            if (handActive) {
+                const gradient = canvasCtx.createRadialGradient(
+                    handPosition.x, handPosition.y, 0,
+                    handPosition.x, handPosition.y, 150
+                );
+                gradient.addColorStop(0, 'rgba(212, 175, 55, 0.15)'); // Gold center
+                gradient.addColorStop(1, 'rgba(212, 175, 55, 0)');
+                
+                canvasCtx.fillStyle = gradient;
+                canvasCtx.beginPath();
+                canvasCtx.arc(handPosition.x, handPosition.y, 150, 0, Math.PI * 2);
+                canvasCtx.fill();
+            }
+
+            // Update and draw particles
+            const hasText = currentGestureText !== "";
+            canvasCtx.globalCompositeOperation = 'screen'; // Magical glow blend mode
+            
+            particles.forEach(p => {
+                p.update(hasText);
+                p.draw(canvasCtx);
+            });
+            
+            canvasCtx.globalCompositeOperation = 'source-over'; // Reset
+
+            requestAnimationFrame(animate);
+        }
+
+        let lastGesture = "";
+        let gestureConfidenceDelay = 0; // Prevent flickering
+
+        function calculateGestures(landmarks) {
+            // Helper: distance between two landmarks
+            const dist = (p1, p2) => Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+            
+            // Get Y coordinates for easy checking (assuming hand is upright)
+            // But to be robust, we compare tip distance to wrist vs pip distance to wrist
+            const wrist = landmarks[0];
+            
+            const isFingerUp = (tipIdx, pipIdx) => {
+                return dist(landmarks[tipIdx], wrist) > dist(landmarks[pipIdx], wrist);
+            };
+
+            // Thumb is special. Compare x distance to pinky base vs thumb base
+            // A simple reliable thumb up heuristic: 
+            // Tip is far from pinky base, and further from wrist than its own mcp
+            const thumbUp = dist(landmarks[4], landmarks[17]) > 0.4 && isFingerUp(4, 2);
+            const indexUp = isFingerUp(8, 6);
+            const middleUp = isFingerUp(12, 10);
+            const ringUp = isFingerUp(16, 14);
+            const pinkyUp = isFingerUp(20, 18);
+
+            // Logic matching user request
+            let detected = "";
+
+            // 1. Jari Lima (Semua Terbuka) -> HALOO CABUL
+            if (thumbUp && indexUp && middleUp && ringUp && pinkyUp) {
+                detected = "HALOO CABUL";
+            }
+            // 2. Jempol -> ANAK BAIK
+            else if (thumbUp && !indexUp && !middleUp && !ringUp && !pinkyUp) {
+                detected = "ANAK BAIK";
+            }
+            // 3. Jari Satu (Telunjuk) -> tidak ada tuhan selain Allah
+            else if (!thumbUp && indexUp && !middleUp && !ringUp && !pinkyUp) {
+                detected = "TIDAK ADA TUHAN\nSELAIN ALLAH";
+            }
+            // 4. Fuck (Jari Tengah) -> USTADZ CABULL
+            else if (!thumbUp && !indexUp && middleUp && !ringUp && !pinkyUp) {
+                detected = "USTADZ\nCABULL";
+            }
+            // 5. Tinju (Semua Tertutup) -> SOK KERAS
+            else if (!thumbUp && !indexUp && !middleUp && !ringUp && !pinkyUp) {
+                detected = "SOK KERAS";
+            }
+            else {
+                detected = ""; // Tidak ada gestur spesifik
+            }
+
+            // Debounce mechanism to avoid flickering
+            if (detected === lastGesture) {
+                gestureConfidenceDelay++;
+                if (gestureConfidenceDelay > 10 && currentGestureText !== detected) {
+                    renderTextToCanvas(detected);
+                }
+            } else {
+                lastGesture = detected;
+                gestureConfidenceDelay = 0;
+            }
+        }
+
+        function onResults(results) {
+            // Hide loading screen on first successful result
+            if (loadingScreen.style.display !== 'none') {
+                loadingScreen.style.display = 'none';
+                showMessage("Sistem Siap. Coba buat gestur tangan!");
+            }
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                handActive = true;
+                
+                // Get the first detected hand
+                const landmarks = results.multiHandLandmarks[0];
+                
+                // Calculate hand position center (using middle finger knuckle)
+                // Note: coordinates are normalized [0, 1]. Mirror X because camera is mirrored.
+                const cx = (1 - landmarks[9].x) * width; 
+                const cy = landmarks[9].y * height;
+                
+                // Smoothly update visual hand position
+                handPosition.x += (cx - handPosition.x) * 0.2;
+                handPosition.y += (cy - handPosition.y) * 0.2;
+
+                // Detect Gestures
+                calculateGestures(landmarks);
+                
+            } else {
+                handActive = false;
+                if (currentGestureText !== "") {
+                    // Clear text if hand is lost for a bit
+                    renderTextToCanvas("");
+                    lastGesture = "";
+                }
+            }
+        }
+
+        const hands = new Hands({locateFile: (file) => {
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+        }});
+
+        hands.setOptions({
+            maxNumHands: 1, // Only track 1 hand for performance
+            modelComplexity: 1, // Balanced accuracy/performance
+            minDetectionConfidence: 0.7,
+            minTrackingConfidence: 0.7
+        });
+
+        hands.onResults(onResults);
+
+        window.onload = () => {
+            resize();
+            initParticles();
+            animate();
+
+            // Setup Camera
+            const camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    await hands.send({image: videoElement});
+                },
+                width: 640,
+                height: 480
+            });
+
+            camera.start().catch(err => {
+                loadingScreen.style.display = 'none';
+                showMessage("Gagal mengakses kamera. Mohon izinkan akses kamera di browser Anda.");
+                console.error(err);
+            });
+        };
+
+    </script>
+</body>
+</html>
